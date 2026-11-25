@@ -54,7 +54,7 @@ implementation
 
 uses
   System.Math, System.Generics.Collections, MapRakuLayerGeometry,
-  MapRakuLayerTransformCommands;
+  MapRakuLayerTransformCommands, MapRakuInteractionGeometry;
 
 destructor TMapRakuTransformInteraction.Destroy;
 begin
@@ -190,7 +190,8 @@ begin
   FStart := LogicalPoint(X,Y);
   FDistort := ssCtrl in Shift;
   FUniform := (Length(Selected) = 1) and (Selected[0] is TMapRakuTextLayer) and
-    (TMapRakuTextLayer(Selected[0]).TransformMode = slttmUniformScale);
+    UseUniformMapRakuTextResize(TMapRakuTextLayer(Selected[0]),
+      FHandle, []);
   if FMode = 2 then
   begin
     FDocument.BeginDeferredNotification;

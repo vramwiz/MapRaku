@@ -71,7 +71,7 @@ implementation
 
 uses
   System.Math, MapRakuEditCommands, MapRakuGroupTransformCommands,
-  MapRakuLayerGeometry;
+  MapRakuLayerGeometry, MapRakuInteractionGeometry;
 
 procedure TMapRakuGroupDrag.BeginMove(Document: TVectArtDocument;
   const Layers: TArray<TVectArtLayer>; const StartPoint: TPoint);
@@ -249,7 +249,8 @@ begin
         FTextLayer.TransformMode := slttmFrameFit
       else if ssShift in Shift then
         FTextLayer.TransformMode := slttmUniformScale;
-      if FTextLayer.TransformMode = slttmUniformScale then
+      if UseUniformMapRakuTextResize(FTextLayer,
+        FResizeHandle, Shift) then
       begin
         case FResizeHandle of
           vshTopLeft:

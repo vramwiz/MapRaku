@@ -17,7 +17,8 @@ uses System.SysUtils, System.Types, System.Classes, System.IOUtils, System.JSON,
   MapRakuRecentFiles, MapRakuLayerList, MapRakuLayerRenderer,
   MapRakuPresetThumbnail,
   MapRakuProjectiveTransform, MapRakuSelectionGeometry, MapRakuTestSupport,
-  MapRakuConnectionTests, MapRakuCrossingTests, MapRakuGenerationViewTests, MapRakuEditorRefreshTests;
+  MapRakuConnectionTests, MapRakuCrossingTests, MapRakuGenerationViewTests,
+  MapRakuEditorRefreshTests, MapRakuTextResizeTests, MapRakuExportTests;
 type
   TTestLayerList = class(TVectArtLayerListControl)
   public
@@ -466,6 +467,7 @@ begin
   TTextRendererSkiaRuntime.Acquire(BundledSkiaRuntimeFileName);
   TDirectory.CreateDirectory('TestOutput');
   CheckContextMenuSelection;
+  CheckMapRakuTextResize;
   CheckRiverLineCaps;
   CheckPresetThumbnailOrientation;
   CheckRouteSnapping;
@@ -542,6 +544,8 @@ begin
     PanelForm.Free; PanelState.Free; PanelDoc.Free;
   end;
   CheckEndpointConnections;
+  CheckHeightConnections;
+  CheckSvgObjects;
   WriteConnectionExamples;
   CheckJoinedBridges;
   CheckCrossingGaps;

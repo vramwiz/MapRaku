@@ -28,7 +28,8 @@ begin
     Canvas := TSkSVGCanvas.Make(TRectF.Create(0, 0, Document.CanvasLayer.Width,
       Document.CanvasLayer.Height), Stream, [TSkSVGCanvasFlag.ConvertTextToPaths]);
     if Canvas = nil then raise EInvalidOp.Create('SVG出力を開始できません');
-    try DrawDocument(Document, Canvas); finally Canvas := nil; end;
+    // SVGの背景は常に透明にし、キャンバスの表示設定は変更しない。
+    try RenderMapDocumentToCanvas(Document, Canvas,True); finally Canvas := nil; end;
   finally Stream.Free; end;
 end;
 procedure ExportMapPng(Document: TVectArtDocument; const FileName: string);

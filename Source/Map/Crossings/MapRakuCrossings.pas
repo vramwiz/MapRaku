@@ -11,6 +11,7 @@ type
     ObjectBId: string;
     Position: TPointF;
     Kind: TMapRakuCrossingKind;
+    IsConnection: Boolean; // 高さより優先する同系列経路の端点合流。
     UpperObjectId: string;
     SegmentA: Integer;
     SegmentB: Integer;
@@ -86,7 +87,7 @@ end;
 function CalculateMapRakuCrossings(Document:TVectArtDocument):TArray<TMapRakuCrossing>;
 var I,J,K,L:Integer; A,B:TVectArtPathLayer; SA,SB:TArray<TMapCrossingSample>;
   P:TPointF; TA,TB:Single; C:TMapRakuCrossing; SameLevel:Boolean;
-  Existing:TMapRakuCrossing; Duplicate:Boolean; TextSwap:string;
+  Existing:TMapRakuCrossing; Duplicate, Intersects:Boolean; TextSwap:string;
   IntSwap:Integer; FloatSwap:Single;
   PointSwap:TPointF; Len, DA, DB:Single;
   Paths: TList<TVectArtPathLayer>;
@@ -122,11 +123,17 @@ begin
           for K:=0 to High(SA)-1 do begin
           DB:=0;
           for L:=0 to High(SB)-1 do begin
-            if SegmentIntersection(SA[K].P,SA[K+1].P,SB[L].P,SB[L+1].P,P,TA,TB) then
+            Intersects:=SegmentIntersection(SA[K].P,SA[K+1].P,SB[L].P,SB[L+1].P,P,TA,TB);
+            if not Intersects then
+              Intersects:=TryMapCrossingEndpointContact(A,B,SA,SB,K,L,P,TA,TB);
+            if Intersects then
             begin
               C:=Default(TMapRakuCrossing); C.ObjectAId:=A.PersistentId;
               C.ObjectBId:=B.PersistentId; C.Position:=P;
-              C.Kind:=CrossingKind(A,B,SameLevel); C.UpperObjectId:=B.PersistentId;
+              C.IsConnection:=MapCrossingIsConnection(A,B,SA,SB,P);
+              if C.IsConnection then C.Kind:=mckNormal
+              else C.Kind:=CrossingKind(A,B,SameLevel);
+              C.UpperObjectId:=B.PersistentId;
               // ルートはレイヤー順で上下を決める。道路の踏切は従来どおり
               // 線路を優先し、ルートを線路より前面へ置けば案内線を隠さない。
               if (C.Kind=mckRailroadCrossing) and not
@@ -142,6 +149,7 @@ begin
                 C.Kind:=OverrideRelation.Kind;
                 C.UpperObjectId:=OverrideRelation.UpperObjectId;
               end;
+              C.IsConnection:=C.IsConnection and (C.Kind=mckNormal);
               if (C.Kind=mckRailroadCrossing) and ((OverrideRelation<>nil) or
                 not (IsRoute(A.MapElement) or IsRoute(B.MapElement))) then begin
                 if IsRail(A.MapElement) then C.UpperObjectId:=A.PersistentId

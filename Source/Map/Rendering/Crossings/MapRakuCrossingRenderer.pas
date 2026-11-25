@@ -11,13 +11,20 @@ type
     Cut: ISkPath;
     Marks: ISkPath;
   end;
+  TMapConnectionEdgeClip = record
+    ObjectId: string;
+    Clip: ISkPath; // 道路のローカル座標で縁だけに適用する残存領域。
+  end;
   // 1回の文書描画中だけ使用する。文書・レイヤーの所有権は呼び出し元に残す。
   TMapCrossingRenderContext = class
   private
     FVisuals: TArray<TMapCrossingVisual>;
+    FConnectionEdges: TArray<TMapConnectionEdgeClip>;
     FMarkColor: TAlphaColor;
     FCanvasPath: ISkPath;
     FCanvasSettings: TVectArtCanvasLayer;
+    procedure AddConnectionEdgeClip(Layer, Peer: TVectArtPathLayer;
+      const Position: TPointF);
     procedure AddRailCrossing(Upper: TVectArtPathLayer; V: TMapCrossingVisual; UW: Single);
     procedure AddTunnel(Lower: TVectArtPathLayer; V: TMapCrossingVisual;
       UW, LW, Sine, Cosine, Margin, LowerDistance: Single);
@@ -31,6 +38,8 @@ type
     // 現在形状から切り抜きと連結側線を作る。編集後は新しいコンテキストを作成する。
     constructor Create(Document: TVectArtDocument);
     property CanvasSettings: TVectArtCanvasLayer read FCanvasSettings;
+    // 接続部分の内側に残る縁だけを除外し、本体の描画や高架のクリップと分離する。
+    function ConnectionEdgeClip(Layer: TVectArtLayer): ISkPath;
     // 呼び出し元のSave/Restore内で、対象レイヤーだけにクリップを適用する。
     procedure ClipLower(const Canvas: ISkCanvas; Layer: TVectArtLayer);
     // 動的描画も道路と同じクリップを使う。白のアルファが描画可能な割合。
@@ -42,7 +51,46 @@ type
   end;
 
 implementation
-uses System.Math, Vcl.Graphics, MapRakuCrossingGeometry;
+uses System.Math, Vcl.Graphics, MapRakuCrossingGeometry,
+  MapRakuRoadRenderer, MapRakuProjectiveTransform;
+
+procedure TMapCrossingRenderContext.AddConnectionEdgeClip(
+  Layer, Peer: TVectArtPathLayer; const Position: TPointF);
+var
+  Fill, Clip: ISkPath;
+  Builder: ISkPathBuilder;
+  Inverse: TMapRakuTransform;
+  Entry: TMapConnectionEdgeClip;
+  I: Integer;
+begin
+  if not ((Layer.MapElement='road') or (Layer.MapElement='route')) or
+    not Layer.Transform.Inverse(Inverse) then Exit;
+  Fill := BuildMapRoadFillPath(Peer);
+  if Fill = nil then Exit;
+  // 接続の近傍だけを対象にし、同じ2経路が別の場所で交差する表現を保つ。
+  Builder := TSkPathBuilder.Create;
+  Builder.AddCircle(Position, 2*Max(MapCrossingPathWidth(Layer),
+    MapCrossingPathWidth(Peer))+4);
+  Fill := Fill.Op(Builder.Detach, TSkPathOp.Intersect);
+  Clip := FCanvasPath.Op(Fill, TSkPathOp.Difference).Transform(Inverse.Matrix);
+  for I := 0 to High(FConnectionEdges) do
+    if FConnectionEdges[I].ObjectId = Layer.PersistentId then
+    begin
+      FConnectionEdges[I].Clip := FConnectionEdges[I].Clip.Op(Clip, TSkPathOp.Intersect);
+      Exit;
+    end;
+  Entry.ObjectId := Layer.PersistentId;
+  Entry.Clip := Clip;
+  FConnectionEdges := FConnectionEdges+[Entry];
+end;
+
+function TMapCrossingRenderContext.ConnectionEdgeClip(Layer: TVectArtLayer): ISkPath;
+var Entry: TMapConnectionEdgeClip;
+begin
+  Result := nil;
+  for Entry in FConnectionEdges do
+    if Entry.ObjectId = Layer.PersistentId then Exit(Entry.Clip);
+end;
 
 // 平面交差は線路の模様だけを優先する。立体交差用の空白は付けない。
 procedure TMapCrossingRenderContext.AddRailCrossing(Upper: TVectArtPathLayer;
@@ -190,6 +238,17 @@ var V: TMapCrossingVisual; Upper,Lower: TVectArtPathLayer; T,U: TPointF;
   Distance,LowerDistance,UW,LW,Sine,Cosine,Margin: Single;
   Relation: TMapRakuCrossingRelation;
 begin
+  if C.IsConnection then
+  begin
+    Upper := FindCrossingPath(Document,C.ObjectAId);
+    Lower := FindCrossingPath(Document,C.ObjectBId);
+    if (Upper<>nil) and (Lower<>nil) then
+    begin
+      AddConnectionEdgeClip(Upper,Lower,C.Position);
+      AddConnectionEdgeClip(Lower,Upper,C.Position);
+    end;
+    Exit;
+  end;
   if not (C.Kind in [mckBridge,mckOverpass,mckRailOverpass,
     mckUnderpass,mckTunnel,mckRailroadCrossing]) then Exit;
   V:=Default(TMapCrossingVisual); V.UpperId:=C.UpperObjectId;

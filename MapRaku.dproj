@@ -3,7 +3,7 @@
         <ProjectGuid>{9BA72DE5-5BDD-43AC-8369-2062B31DF015}</ProjectGuid>
         <ProjectVersion>20.4</ProjectVersion>
         <FrameworkType>VCL</FrameworkType>
-        <Config Condition="'$(Config)'==''">Debug</Config>
+        <Config Condition="'$(Config)'==''">Release</Config>
         <Platform Condition="'$(Platform)'==''">Win64</Platform>
         <ProjectName Condition="'$(ProjectName)'==''">MapRaku</ProjectName>
         <TargetedPlatforms>2</TargetedPlatforms>
@@ -183,6 +183,7 @@
         <DCCReference Include="Source\Core\Geometry\Shape\MapRakuShapeBooleanOperations.pas"/>
         <DCCReference Include="Source\Core\Geometry\MapRakuLayerGeometry.pas"/>
         <DCCReference Include="Source\Rendering\MapRakuRenderer.pas"/>
+        <DCCReference Include="Source\Rendering\MapRakuCanvasRaster.pas"/>
         <DCCReference Include="Source\Rendering\Cache\MapRakuCanvasRenderCache.pas"/>
         <DCCReference Include="Source\Rendering\Paint\MapRakuPaintRenderer.pas"/>
         <DCCReference Include="Source\Rendering\Paint\MapRakuVariableWidthRenderer.pas"/>

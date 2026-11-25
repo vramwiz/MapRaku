@@ -41,8 +41,9 @@ procedure CompositeVectArtRgbaOffset(const Source: TVectArtRenderBuffer;
 procedure RenderMapLayersToCanvas(const Layers: TArray<TVectArtLayer>;
   const Canvas: ISkCanvas; Width, Height: Integer; Opacity: Single; MapPass: Integer = 0);
 // 画面・PNG・SVGで層ごとの道路合成と下側経路の切り抜きを共用する。
+// RasterizeUnsupportedは中間合成とシェーダー非対応のSVGCanvas向け。
 procedure RenderMapDocumentToCanvas(Document: TVectArtDocument;
-  const Canvas: ISkCanvas);
+  const Canvas: ISkCanvas; RasterizeUnsupported: Boolean = False);
 implementation
 
 uses
@@ -50,7 +51,7 @@ uses
   TextRendererSkiaRuntime, Winapi.Windows,
   MapRakuEllipseGeometry, MapRakuGeometry,
   MapRakuFilters, MapRakuLayerGeometry, MapRakuPathOperations,
-  MapRakuPaintRenderer, MapRakuPatternRenderer,
+  MapRakuPaintRenderer, MapRakuPatternRenderer, MapRakuCanvasRaster,
   MapRakuPathRenderer, MapRakuRailRenderer, MapRakuShapePath, MapRakuTextGeometry,
   MapRakuTextPathGeometry, MapRakuVariableWidthRenderer, MapRakuCrossingRenderer;
 
@@ -111,20 +112,23 @@ procedure RenderVectArtLayerTree(Layer: TVectArtLayer;
   OpacityMultiplier: Single; InputTextLayer: TMapRakuTextLayer;
   InputTextOutlineColor: TColor;
   Crossings: TMapCrossingRenderContext = nil;
-  const OutputCanvas: ISkCanvas = nil); forward;
+  const OutputCanvas: ISkCanvas = nil;
+  RasterizeUnsupported: Boolean = False); forward;
 procedure RenderVectArtLayers(const RenderLayers: TArray<TVectArtLayer>;
   Target: TVectArtRenderBuffer; Width, Height: Integer;
   const LogicalBounds: TRectF; MinimumStrokeWidth,
   OpacityMultiplier: Single; InputTextLayer: TMapRakuTextLayer;
   InputTextOutlineColor: TColor; MapPass: Integer = 0;
   const OutputCanvas: ISkCanvas = nil;
-  Crossings: TMapCrossingRenderContext = nil); forward;
+  Crossings: TMapCrossingRenderContext = nil;
+  RasterizeUnsupported: Boolean = False); forward;
 
 procedure RenderVectArtLevelRanges(Document: TVectArtDocument;
   Target: TVectArtRenderBuffer; Width, Height, FirstLayerIndex,
   LastLayerIndex: Integer; const LogicalBounds: TRectF;
   MinimumStrokeWidth: Single; InputTextLayer: TMapRakuTextLayer;
-  InputTextOutlineColor: TColor; const OutputCanvas: ISkCanvas = nil);
+  InputTextOutlineColor: TColor; const OutputCanvas: ISkCanvas = nil;
+  RasterizeUnsupported: Boolean = False);
 var
   Batch: TList<TVectArtLayer>;
   Crossings: TMapCrossingRenderContext;
@@ -159,18 +163,18 @@ var
     begin
       RenderVectArtLayers(Batch.ToArray, LayerBuffer, Width, Height,
         LogicalBounds, MinimumStrokeWidth, 1.0, InputTextLayer,
-        InputTextOutlineColor, 1, OutputCanvas, Crossings);
+        InputTextOutlineColor, 1, OutputCanvas, Crossings, RasterizeUnsupported);
       if OutputCanvas=nil then CompositeVectArtRgba(LayerBuffer, Target.Data, Width, Height);
       RenderVectArtLayers(Batch.ToArray, LayerBuffer, Width, Height,
         LogicalBounds, MinimumStrokeWidth, 1.0, InputTextLayer,
-        InputTextOutlineColor, 2, OutputCanvas, Crossings);
+        InputTextOutlineColor, 2, OutputCanvas, Crossings, RasterizeUnsupported);
       if OutputCanvas=nil then CompositeVectArtRgba(LayerBuffer, Target.Data, Width, Height);
     end
     else
     begin
       RenderVectArtLayers(Batch.ToArray, LayerBuffer, Width, Height,
         LogicalBounds, MinimumStrokeWidth, 1.0, InputTextLayer,
-        InputTextOutlineColor, 0, OutputCanvas, Crossings);
+        InputTextOutlineColor, 0, OutputCanvas, Crossings, RasterizeUnsupported);
       if OutputCanvas=nil then CompositeVectArtRgba(LayerBuffer, Target.Data, Width, Height);
     end;
     Batch.Clear;
@@ -201,7 +205,7 @@ begin
         FlushBatch;
         RenderVectArtLayerTree(Document[I], LayerBuffer, Width, Height,
           LogicalBounds, MinimumStrokeWidth, 1.0, InputTextLayer,
-          InputTextOutlineColor, Crossings, OutputCanvas);
+          InputTextOutlineColor, Crossings, OutputCanvas, RasterizeUnsupported);
         if OutputCanvas=nil then
           CompositeVectArtRgba(LayerBuffer, Target.Data, Width, Height);
       end
@@ -571,7 +575,7 @@ begin
 end;
 
 procedure RenderMapDocumentToCanvas(Document: TVectArtDocument;
-  const Canvas: ISkCanvas);
+  const Canvas: ISkCanvas; RasterizeUnsupported: Boolean);
 var Bounds: TRectF; Buffer: TVectArtRenderBuffer;
 begin
   if (Document=nil) or (Canvas=nil) then Exit;
@@ -581,7 +585,8 @@ begin
   Buffer:=TVectArtRenderBuffer.Create;
   try
     RenderVectArtLevelRanges(Document,Buffer,Document.CanvasLayer.Width,
-      Document.CanvasLayer.Height,1,Document.LayerCount-1,Bounds,0,nil,clNone,Canvas);
+      Document.CanvasLayer.Height,1,Document.LayerCount-1,Bounds,0,nil,clNone,
+      Canvas,RasterizeUnsupported);
   finally Buffer.Free; end;
 end;
 procedure RenderVectArtDocument(Document: TVectArtDocument;
@@ -681,7 +686,7 @@ procedure RenderVectArtLayers(const RenderLayers: TArray<TVectArtLayer>;
   OpacityMultiplier: Single;
   InputTextLayer: TMapRakuTextLayer;
   InputTextOutlineColor: TColor; MapPass: Integer; const OutputCanvas: ISkCanvas;
-  Crossings: TMapCrossingRenderContext);
+  Crossings: TMapCrossingRenderContext; RasterizeUnsupported: Boolean);
 var
   CanvasSettings: TVectArtCanvasLayer;
   ArcEndPoint: TPointF;
@@ -713,7 +718,7 @@ var
   Path: ISkPath;
   PathBuilder: ISkPathBuilder;
   PathLayer: TVectArtPathLayer;
-  PathSegmentCount: Integer;
+  RoadEdgeClip: ISkPath;
   PathVertices: TArray<TMapRakuVertex>;
   RectangleLayer: TVectArtRectangleLayer;
   RectangleLine: TMapRakuRectangleLineLayer;
@@ -783,6 +788,15 @@ begin
   for I := 0 to High(RenderLayers) do
   begin
     Layer := RenderLayers[I];
+    if (OutputCanvas<>nil) and RasterizeUnsupported and
+      MapRakuCanvasNeedsRaster(Layer) then
+    begin
+      RenderVectArtLayers([Layer],Target,Width,Height,LogicalBounds,
+        MinimumStrokeWidth,OpacityMultiplier,InputTextLayer,
+        InputTextOutlineColor,MapPass,nil,Crossings);
+      DrawMapRakuBufferToCanvas(Canvas,Target,LogicalBounds);
+      Continue;
+    end;
     Canvas.Save;
     if Crossings<>nil then Crossings.ClipLower(Canvas,Layer);
     Canvas.Save;
@@ -1109,35 +1123,16 @@ begin
       PathVertices := PathLayer.Vertices;
       if Length(PathVertices) < 2 then
         Continue;
-      PathBuilder := TSkPathBuilder.Create;
-      PathBuilder.MoveTo(PathVertices[0].Position);
-      if PathLayer.Closed then
-        PathSegmentCount := Length(PathVertices)
-      else
-        PathSegmentCount := Length(PathVertices) - 1;
-      for J := 0 to PathSegmentCount - 1 do
-        if PathVertices[J].OutgoingSegment = slskCubicBezier then
-          PathBuilder.CubicTo(TPointF.Create(
-            PathVertices[J].Position.X +
-              PathVertices[J].OutgoingControl.X,
-            PathVertices[J].Position.Y +
-              PathVertices[J].OutgoingControl.Y),
-            TPointF.Create(
-              PathVertices[(J + 1) mod Length(PathVertices)].Position.X +
-                PathVertices[(J + 1) mod Length(PathVertices)].IncomingControl.X,
-              PathVertices[(J + 1) mod Length(PathVertices)].Position.Y +
-                PathVertices[(J + 1) mod Length(PathVertices)].IncomingControl.Y),
-            PathVertices[(J + 1) mod Length(PathVertices)].Position)
-        else
-          PathBuilder.LineTo(
-            PathVertices[(J + 1) mod Length(PathVertices)].Position);
-      if PathLayer.Closed then
-        PathBuilder.Close;
-      Path := PathBuilder.Detach;
-      if Crossings <> nil then CanvasSettings := Crossings.CanvasSettings
+      Path := BuildMapRakuPath(PathLayer);
+      RoadEdgeClip := nil;
+      if Crossings <> nil then
+      begin
+        CanvasSettings := Crossings.CanvasSettings;
+        RoadEdgeClip := Crossings.ConnectionEdgeClip(PathLayer);
+      end
       else CanvasSettings := nil;
       if DrawMapPath(Canvas, Path, PathLayer, CanvasSettings,
-        PathLayer.Opacity * OpacityMultiplier, MapPass) then
+        PathLayer.Opacity * OpacityMultiplier, MapPass, RoadEdgeClip) then
         Continue;
       StrokeWidth := Max(PathLayer.StrokeWidth, MinimumStrokeWidth);
       ApplyMapRakuPaintStyle(StrokePaint, PathLayer,
@@ -1264,7 +1259,7 @@ procedure RenderVectArtLayerTree(Layer: TVectArtLayer;
   OpacityMultiplier: Single;
   InputTextLayer: TMapRakuTextLayer;
   InputTextOutlineColor: TColor; Crossings: TMapCrossingRenderContext;
-  const OutputCanvas: ISkCanvas);
+  const OutputCanvas: ISkCanvas; RasterizeUnsupported: Boolean);
 var
   ChildBuffer: TVectArtRenderBuffer;
   GroupLayer: TMapRakuGroupLayer;
@@ -1286,7 +1281,18 @@ begin
   begin
     RenderVectArtLayers([Layer], Target, Width, Height, LogicalBounds,
       MinimumStrokeWidth, OpacityMultiplier, InputTextLayer,
-      InputTextOutlineColor,0,OutputCanvas,Crossings);
+      InputTextOutlineColor,0,OutputCanvas,Crossings,RasterizeUnsupported);
+    Exit;
+  end;
+
+  if (OutputCanvas<>nil) and
+    ((RasterizeUnsupported and MapRakuCanvasNeedsRaster(Layer)) or
+      MapRakuLayerHasActiveFilter(Layer)) then
+  begin
+    RenderVectArtLayerTree(Layer,Target,Width,Height,LogicalBounds,
+      MinimumStrokeWidth,OpacityMultiplier,InputTextLayer,
+      InputTextOutlineColor,Crossings);
+    DrawMapRakuBufferToCanvas(OutputCanvas,Target,RectF(0,0,Width,Height));
     Exit;
   end;
 
@@ -1294,9 +1300,13 @@ begin
   Target.Clear;
   GroupLayer := TMapRakuGroupLayer(Layer);
   if OutputCanvas<>nil then begin
-    GroupPaint:=TSkPaint.Create;
-    GroupPaint.AlphaF:=Layer.Opacity*OpacityMultiplier;
-    OutputCanvas.SaveLayer(GroupPaint);
+    // 不透明なグループに中間画像は不要。SVGCanvasのSaveLayerは中身を失う。
+    if Layer.Opacity*OpacityMultiplier=1 then OutputCanvas.Save
+    else begin
+      GroupPaint:=TSkPaint.Create;
+      GroupPaint.AlphaF:=Layer.Opacity*OpacityMultiplier;
+      OutputCanvas.SaveLayer(GroupPaint);
+    end;
   end;
   try
   if GroupLayer.MapSurface then
@@ -1305,8 +1315,8 @@ begin
     ChildBuffer := TVectArtRenderBuffer.Create;
     try
       Collect(GroupLayer);
-      RenderVectArtLayers(Flat.ToArray, Target, Width, Height, LogicalBounds, MinimumStrokeWidth, 1, nil, clNone, 1,OutputCanvas,Crossings);
-      RenderVectArtLayers(Flat.ToArray, ChildBuffer, Width, Height, LogicalBounds, MinimumStrokeWidth, 1, nil, clNone, 2,OutputCanvas,Crossings);
+      RenderVectArtLayers(Flat.ToArray, Target, Width, Height, LogicalBounds, MinimumStrokeWidth, 1, nil, clNone, 1,OutputCanvas,Crossings,RasterizeUnsupported);
+      RenderVectArtLayers(Flat.ToArray, ChildBuffer, Width, Height, LogicalBounds, MinimumStrokeWidth, 1, nil, clNone, 2,OutputCanvas,Crossings,RasterizeUnsupported);
       if OutputCanvas=nil then CompositeVectArtRgba(ChildBuffer, Target.Data, Width, Height);
       MultiplyMapRakuBufferOpacity(Target,Layer.Opacity*OpacityMultiplier);
     finally ChildBuffer.Free; Flat.Free; end;
@@ -1319,7 +1329,7 @@ begin
       begin
         RenderVectArtLayerTree(GroupLayer[I], ChildBuffer, Width, Height,
           LogicalBounds, MinimumStrokeWidth, 1.0, InputTextLayer,
-          InputTextOutlineColor,Crossings,OutputCanvas);
+          InputTextOutlineColor,Crossings,OutputCanvas,RasterizeUnsupported);
         if OutputCanvas=nil then CompositeVectArtRgba(ChildBuffer, Target.Data, Width, Height);
       end;
   finally

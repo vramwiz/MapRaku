@@ -4,7 +4,11 @@ unit MapRakuInteractionGeometry;
 interface
 
 uses
-  System.Types, MapRakuDocument, MapRakuSelectionGeometry;
+  System.Types, System.Classes, MapRakuDocument, MapRakuSelectionGeometry;
+
+// 通常文字の辺は一方向に変形し、角とパス上文字では既存モードを維持する。
+function UseUniformMapRakuTextResize(Layer: TMapRakuTextLayer;
+  Handle: TVectArtSelectionHandle; Shift: TShiftState): Boolean;
 
 // 画像の4隅を包含する論理座標の外接矩形を返す。
 function ImagePointsBounds(const Points: TVectArtImagePoints): TRectF;
@@ -54,6 +58,18 @@ uses
 const
   MIN_IMAGE_DIMENSION = 16.0;
   ARC_HIT_TEST_SEGMENTS = 64;
+
+function UseUniformMapRakuTextResize(Layer: TMapRakuTextLayer;
+  Handle: TVectArtSelectionHandle; Shift: TShiftState): Boolean;
+begin
+  if ssCtrl in Shift then
+    Exit(False);
+  if ssShift in Shift then
+    Exit(True);
+  Result := (Layer.TransformMode = slttmUniformScale) and
+    ((Layer is TMapRakuTextPathLayer) or
+     not (Handle in [vshTop, vshRight, vshBottom, vshLeft]));
+end;
 
 function ImagePointsBounds(const Points: TVectArtImagePoints): TRectF;
 var

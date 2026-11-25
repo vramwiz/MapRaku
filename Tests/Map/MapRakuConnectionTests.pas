@@ -2,6 +2,7 @@
 unit MapRakuConnectionTests;
 interface
 procedure CheckEndpointConnections;
+procedure CheckHeightConnections;
 procedure WriteConnectionExamples;
 implementation
 uses System.SysUtils, System.Types, System.Classes, System.IOUtils, System.JSON,
@@ -12,7 +13,8 @@ uses System.SysUtils, System.Types, System.Classes, System.IOUtils, System.JSON,
   MapRakuMapCommands, MapRakuCrossings, MapRakuGroupCommands, MapRakuRenderer, MapRakuShapeCreation,
   MapRakuExport, MapRakuTheme, MapRakuSymbols, MapRakuFile, MapRakuPathSnap,
   MapRakuTextGeometry, MapRakuMainForm, MapRakuPathEditor, MapRakuPathOperations,
-  MapRakuProjectiveTransform, MapRakuTestSupport, MapRakuBridgeSpans;
+  MapRakuProjectiveTransform, MapRakuTestSupport, MapRakuBridgeSpans,
+  MapRakuPathEditSession;
 procedure CheckEndpointConnections;
 const Elements: array[0..3] of string = ('road','jr','rail','river');
 var D,Restored: TVectArtDocument; H: TVectArtEditHistory; S: TVectArtEditorState;
@@ -162,6 +164,187 @@ begin
       'Hidden group is excluded from endpoint snap');
   finally H.Free; D.Free; end;
   Writeln('PASS: shared endpoint snap/tangents, all endpoint directions/families, drag/creation, Alt, locks, Undo/Redo, JSON, transformed and zero handles');
+end;
+
+procedure VerifyHeightJoinPixels(Buffer: TVectArtRenderBuffer; Shape: Integer;
+  const Center: TPointF; const LabelText: string);
+var I, X, Y: Integer; Pixel: TVectArtRgbaPixel;
+begin
+  X := 200+Round(Center.X); Y := 150+Round(Center.Y);
+  for I := -30 to 8 do
+  begin
+    Pixel := Buffer.Pixels[Y*400+X+I];
+    Check((Pixel.A>190) and (Pixel.R>245) and (Pixel.G>245) and (Pixel.B>245),
+      LabelText+': no gap or inner road edge at horizontal connection '+IntToStr(I));
+  end;
+  if Shape=0 then Exit;
+  for I := -24 to 8 do
+  begin
+    Pixel := Buffer.Pixels[(Y+I)*400+X];
+    Check((Pixel.A>190) and (Pixel.R>245) and (Pixel.G>245) and (Pixel.B>245),
+      LabelText+': no gap or inner road edge at vertical connection '+IntToStr(I));
+  end;
+end;
+
+procedure CheckHeightConnectionCase(Shape, Reverse: Integer; Cap: TVectArtLineCap);
+var
+  D, Restored: TVectArtDocument;
+  Buffer, Exported: TVectArtRenderBuffer;
+  A, B, Data: TVectArtPathData;
+  First, Second: TVectArtPathLayer;
+  Crossings: TArray<TMapRakuCrossing>;
+  Transform: TMapRakuTransform;
+  Group: TMapRakuGroupLayer;
+  Center: TPointF;
+  Image: ISkImage;
+  Surface: ISkSurface;
+  Svg: ISkSVGDOM;
+  Info: TSkImageInfo;
+  Before, Error, LabelText: string;
+begin
+  LabelText := Format('shape=%d reverse=%d cap=%d',[Shape,Reverse,Ord(Cap)]);
+  D := TVectArtDocument.Create; Restored := TVectArtDocument.Create;
+  Buffer := TVectArtRenderBuffer.Create; Exported := TVectArtRenderBuffer.Create;
+  try
+    D.CanvasLayer.Width := 400; D.CanvasLayer.Height := 300; D.CanvasLayer.Transparent := True;
+    A := Road('road',PointF(-150,0),PointF(0,0));
+    B := Road('road',PointF(0,-110),PointF(0,0));
+    if Shape=0 then B := Road('road',PointF(0,0),PointF(150,0));
+    if Shape>=2 then A := Road('road',PointF(-150,0),PointF(150,0));
+    if Shape=2 then B := Road('road',PointF(0,0),PointF(0,-110));
+    if Shape=3 then
+    begin
+      B.Vertices[0].OutgoingSegment := slskCubicBezier;
+      B.Vertices[0].OutgoingControl := PointF(60,35);
+      B.Vertices[1].IncomingControl := PointF(-15,-35);
+    end;
+    A.LineCap := Cap; B.LineCap := Cap;
+    if Reverse=1 then begin Data:=A; A:=B; B:=Data end;
+    D.InsertPath(1,A); First := TVectArtPathLayer(D[1]);
+    D.InsertLayer(2,TMapRakuLevelBoundaryLayer.Create('高さ'));
+    D.InsertPath(3,B); Second := TVectArtPathLayer(D[3]);
+    Center := PointF(0,0);
+    if Shape=4 then
+    begin
+      Transform := TMapRakuTransform.Identity;
+      Transform.Values[0] := 1.25; Transform.Values[4] := 0.75;
+      Transform.Values[2] := 12; Transform.Values[5] := -6;
+      First.Transform := Transform; Second.Transform := Transform;
+      Center := Transform.Map(Center);
+      Group := TMapRakuGroupLayer.Create('接続道路');
+      Group.Opacity := 0.8;
+      Group.AddChild(D.ExtractLayer(3)); D.InsertLayer(3,Group);
+    end;
+    Crossings := CalculateMapRakuCrossings(D);
+    Check((Length(Crossings)=1) and Crossings[0].IsConnection and
+      (Crossings[0].Kind=mckNormal), 'Different heights must connect: '+LabelText);
+    Before := SerializeVectArtDocument(D);
+    RenderVectArtDocument(D,Buffer,400,300);
+    VerifyHeightJoinPixels(Buffer,Shape,Center,LabelText);
+    Check(SerializeVectArtDocument(D)=Before,'Connection rendering never changes paths or levels');
+    Check(TryDeserializeVectArtDocument(Before,Restored,Error),'Height connection JSON: '+Error);
+    Crossings := CalculateMapRakuCrossings(Restored);
+    Check((Length(Crossings)=1) and Crossings[0].IsConnection,'Restored height connection');
+    if (Shape=2) and (Reverse=0) and (Cap=vlcRound) then
+    begin
+      ExportMapPng(D,'TestOutput/height-connection.png');
+      ExportMapSvg(D,'TestOutput/height-connection.svg');
+      Info := TSkImageInfo.Create(400,300,TSkColorType.RGBA8888,TSkAlphaType.Unpremul);
+      Exported.SetSize(400,300);
+      Image := TSkImage.MakeFromEncodedFile('TestOutput/height-connection.png');
+      Check(Image.ReadPixels(Info,Exported.Data,Exported.Stride),'Height connection PNG read');
+      VerifyHeightJoinPixels(Exported,Shape,Center,'PNG');
+      Svg := TSkSVGDOM.MakeFromFile('TestOutput/height-connection.svg');
+      Surface := TSkSurface.MakeRaster(400,300); Surface.Canvas.Clear(TAlphaColorRec.Null);
+      Svg.Render(Surface.Canvas);
+      Check(Surface.ReadPixels(Info,Exported.Data,Exported.Stride),'Height connection SVG read');
+      VerifyHeightJoinPixels(Exported,Shape,Center,'SVG');
+    end;
+  finally Exported.Free; Buffer.Free; Restored.Free; D.Free end;
+end;
+
+procedure VerifyMixedHeightOutputs(D: TVectArtDocument);
+var
+  Buffer: TVectArtRenderBuffer;
+  Image: ISkImage;
+  Svg: ISkSVGDOM;
+  Surface: ISkSurface;
+  Info: TSkImageInfo;
+  procedure Verify(const LabelText: string);
+  begin
+    VerifyHeightJoinPixels(Buffer,2,PointF(-100,0),LabelText);
+    Check(Buffer.Pixels[150*400+260].A=0,LabelText+': separate crossing of the same pair keeps its gap');
+  end;
+begin
+  Buffer:=TVectArtRenderBuffer.Create;
+  try
+    RenderVectArtDocument(D,Buffer,400,300); Verify('Mixed connection screen');
+    ExportMapPng(D,'TestOutput/height-connection-and-crossing.png');
+    ExportMapSvg(D,'TestOutput/height-connection-and-crossing.svg');
+    Info:=TSkImageInfo.Create(400,300,TSkColorType.RGBA8888,TSkAlphaType.Unpremul);
+    Image:=TSkImage.MakeFromEncodedFile('TestOutput/height-connection-and-crossing.png');
+    Check(Image.ReadPixels(Info,Buffer.Data,Buffer.Stride),'Mixed connection PNG read'); Verify('Mixed connection PNG');
+    Svg:=TSkSVGDOM.MakeFromFile('TestOutput/height-connection-and-crossing.svg');
+    Surface:=TSkSurface.MakeRaster(400,300); Surface.Canvas.Clear(TAlphaColorRec.Null);
+    Svg.Render(Surface.Canvas);
+    Check(Surface.ReadPixels(Info,Buffer.Data,Buffer.Stride),'Mixed connection SVG read'); Verify('Mixed connection SVG');
+  finally Buffer.Free end;
+end;
+
+procedure CheckHeightConnections;
+var
+  D: TVectArtDocument;
+  History: TVectArtEditHistory;
+  Session: TMapRakuPathEditSession;
+  A, B: TVectArtPathLayer;
+  Data: TVectArtPathData;
+  Vertices: TArray<TMapRakuVertex>;
+  Crossings: TArray<TMapRakuCrossing>;
+  Shape, Reverse: Integer;
+  Cap: TVectArtLineCap;
+begin
+  for Shape:=0 to 4 do for Reverse:=0 to 1 do for Cap in [vlcSquare,vlcRound] do
+    CheckHeightConnectionCase(Shape,Reverse,Cap);
+  D:=TVectArtDocument.Create; History:=TVectArtEditHistory.Create;
+  try
+    D.CanvasLayer.Width:=400; D.CanvasLayer.Height:=300; D.CanvasLayer.Transparent:=True;
+    D.InsertPath(1,Road('road',PointF(-150,0),PointF(150,0))); A:=TVectArtPathLayer(D[1]);
+    D.InsertLayer(2,TMapRakuLevelBoundaryLayer.Create('高さ'));
+    D.InsertPath(3,Road('road',PointF(0,-110),PointF(0,0))); B:=TVectArtPathLayer(D[3]);
+    Session:=TMapRakuPathEditSession.Create(D);
+    try
+      Session.Track(B); Vertices:=B.Vertices; Vertices[1].Position:=PointF(0,70); B.Vertices:=Vertices;
+      History.AddApplied(Session.CaptureCommand);
+    finally Session.Free end;
+    Crossings:=CalculateMapRakuCrossings(D);
+    Check((Length(Crossings)=1) and not Crossings[0].IsConnection and
+      (Crossings[0].Kind=mckOverpass),'Interior crossing remains an overpass');
+    History.Undo; Crossings:=CalculateMapRakuCrossings(D);
+    Check((Length(Crossings)=1) and Crossings[0].IsConnection,'Undo restores endpoint connection');
+    History.Redo; Crossings:=CalculateMapRakuCrossings(D);
+    Check((Length(Crossings)=1) and (Crossings[0].Kind=mckOverpass),'Redo restores crossing');
+    History.Undo;
+    D.SetCrossingRelation(A.PersistentId,B.PersistentId,mckOverpass,B.PersistentId);
+    Crossings:=CalculateMapRakuCrossings(D);
+    Check((Length(Crossings)=1) and not Crossings[0].IsConnection and
+      (Crossings[0].Kind=mckOverpass),'Explicit crossing choice takes precedence');
+    D.RemoveCrossingRelation(A.PersistentId,B.PersistentId);
+    B.MapElement:='jr'; Crossings:=CalculateMapRakuCrossings(D);
+    Check((Length(Crossings)=1) and not Crossings[0].IsConnection and
+      (Crossings[0].Kind=mckRailOverpass),'Different families never connect automatically');
+    B.MapElement:='road';
+    Data:=Road('road',PointF(-100,0),PointF(80,100));
+    SetLength(Data.Vertices,4);
+    Data.Vertices[0].Position:=PointF(-100,0); Data.Vertices[1].Position:=PointF(-100,-80);
+    Data.Vertices[2].Position:=PointF(80,-80); Data.Vertices[3].Position:=PointF(80,100);
+    B.Vertices:=Data.Vertices;
+    Crossings:=CalculateMapRakuCrossings(D);
+    Check((Length(Crossings)=2) and Crossings[0].IsConnection and
+      not Crossings[1].IsConnection and (Crossings[1].Kind=mckOverpass),
+      'One path pair can have both a connection and an overpass');
+    VerifyMixedHeightOutputs(D);
+  finally History.Free; D.Free end;
+  Writeln('PASS: different-height endpoint/T connections, straight/curved/transformed/grouped roads, no seams, screen/PNG/SVG, Undo/Redo, JSON, separate crossings');
 end;
 
 procedure WriteConnectionExamples;

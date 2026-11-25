@@ -1,10 +1,13 @@
-﻿// Shapeと基本図形をSkia Pathへ変換し、描画、ヒット判定、論理演算で共有する。
+﻿// 経路、Shape、基本図形をSkia Pathへ変換し、描画、ヒット判定、論理演算で共有する。
 unit MapRakuShapePath;
 
 interface
 
 uses
   System.Skia, MapRakuDocument;
+
+// 地図経路と通常Pathの直線・ベジェ・閉鎖を共通の中心線へ変換する。
+function BuildMapRakuPath(PathLayer: TVectArtPathLayer): ISkPath;
 
 // Shapeの塗り規則、直線、3次ベジェ、閉輪郭を反映したPathを返す。
 function BuildMapRakuShapePath(
@@ -26,6 +29,32 @@ implementation
 uses
   System.Math, System.Types, MapRakuEllipseGeometry,
   MapRakuGeometry;
+
+function BuildMapRakuPath(PathLayer: TVectArtPathLayer): ISkPath;
+var
+  Builder: ISkPathBuilder;
+  Vertices: TArray<TMapRakuVertex>;
+  I, Next, Count: Integer;
+begin
+  Result := nil;
+  Vertices := PathLayer.Vertices;
+  if Length(Vertices) < 2 then Exit;
+  Builder := TSkPathBuilder.Create;
+  Builder.MoveTo(Vertices[0].Position);
+  Count := Length(Vertices)-1;
+  if PathLayer.Closed then Inc(Count);
+  for I := 0 to Count-1 do
+  begin
+    Next := (I+1) mod Length(Vertices);
+    if Vertices[I].OutgoingSegment = slskCubicBezier then
+      Builder.CubicTo(Vertices[I].Position+Vertices[I].OutgoingControl,
+        Vertices[Next].Position+Vertices[Next].IncomingControl,
+        Vertices[Next].Position)
+    else Builder.LineTo(Vertices[Next].Position);
+  end;
+  if PathLayer.Closed then Builder.Close;
+  Result := Builder.Detach;
+end;
 
 function RectanglePathPoint(RectangleLayer: TVectArtRectangleLayer;
   const PointValue: TPointF): TPointF;

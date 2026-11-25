@@ -11,6 +11,13 @@ type
 
 // 元区間番号と区間内パラメータを保持し、ベジェを直線列へ近似する。
 function SampleMapCrossingPath(Path: TVectArtPathLayer): TArray<TMapCrossingSample>;
+// 同系列の開いた経路が端点で合流しているかを、変形後の座標で判定する。
+function MapCrossingIsConnection(A, B: TVectArtPathLayer;
+  const SA, SB: TArray<TMapCrossingSample>; const Position: TPointF): Boolean;
+// 平行な端点接続も検出する。通常の線分交差が得られない場合に使う。
+function TryMapCrossingEndpointContact(A, B: TVectArtPathLayer;
+  const SA, SB: TArray<TMapCrossingSample>; I, J: Integer;
+  out Position: TPointF; out TA, TB: Single): Boolean;
 // 中心弧長と半長で切り出す。経路の外側は端点へ制限する。
 function MapCrossingPathSection(Path: TVectArtPathLayer;
   Distance, HalfLength: Single): TArray<TPointF>;
@@ -18,6 +25,49 @@ function MapCrossingPathSection(Path: TVectArtPathLayer;
 function MapCrossingPathWidth(Path: TVectArtPathLayer): Single;
 implementation
 uses System.Math;
+
+const CONNECTION_EPSILON = 0.01;
+
+function MapCrossingIsConnection(A, B: TVectArtPathLayer;
+  const SA, SB: TArray<TMapCrossingSample>; const Position: TPointF): Boolean;
+  function AtEndpoint(const S: TArray<TMapCrossingSample>): Boolean;
+  begin
+    Result := (Length(S) >= 2) and
+      ((Hypot(Position.X-S[0].P.X, Position.Y-S[0].P.Y) <= CONNECTION_EPSILON) or
+       (Hypot(Position.X-S[High(S)].P.X, Position.Y-S[High(S)].P.Y) <= CONNECTION_EPSILON));
+  end;
+begin
+  Result := A.CanConnectTo(B) and (AtEndpoint(SA) or AtEndpoint(SB));
+end;
+
+function TryMapCrossingEndpointContact(A, B: TVectArtPathLayer;
+  const SA, SB: TArray<TMapCrossingSample>; I, J: Integer;
+  out Position: TPointF; out TA, TB: Single): Boolean;
+  function OnSegment(const P, Start, Finish: TPointF;
+    out Parameter: Single): Boolean;
+  var V, Q: TPointF; LengthSquared: Single;
+  begin
+    V := Finish-Start; LengthSquared := V.X*V.X+V.Y*V.Y;
+    if LengthSquared < 1E-12 then Exit(False);
+    Parameter := EnsureRange(((P.X-Start.X)*V.X+(P.Y-Start.Y)*V.Y)/LengthSquared, 0.0, 1.0);
+    Q := Start+V*Parameter;
+    Result := Hypot(P.X-Q.X, P.Y-Q.Y) <= CONNECTION_EPSILON;
+    if Result then Position := P;
+  end;
+begin
+  Result := False;
+  if (I<>0) and (I<>High(SA)-1) and (J<>0) and (J<>High(SB)-1) then Exit;
+  if not A.CanConnectTo(B) then Exit;
+  TA := 0;
+  if (I=0) and OnSegment(SA[I].P, SB[J].P, SB[J+1].P, TB) then Exit(True);
+  TA := 1;
+  if (I=High(SA)-1) and OnSegment(SA[I+1].P, SB[J].P, SB[J+1].P, TB) then Exit(True);
+  TB := 0;
+  if (J=0) and OnSegment(SB[J].P, SA[I].P, SA[I+1].P, TA) then Exit(True);
+  TB := 1;
+  if (J=High(SB)-1) and OnSegment(SB[J+1].P, SA[I].P, SA[I+1].P, TA) then Exit(True);
+end;
+
 function Cubic(const A, B, C, D: TPointF; T: Single): TPointF;
 var U: Single;
 begin

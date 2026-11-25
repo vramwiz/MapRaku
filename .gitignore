@@ -1,6 +1,9 @@
 Win64/
 Win32/
 TestOutput/
+/MapRakuTests.dproj
+/MapRakuTests.res
+/Tests/MapRakuTests.dpr
 MapRakuPluginTests.dproj
 MapRakuPluginTests.res
 SYNC_MapRaku_Filter.res
@@ -12,3 +15,7 @@ __recovery/
 *.dll
 *.dproj.local
 *.identcache
+*.~*
+*.map
+*.tds
+Setup/.release-staging/

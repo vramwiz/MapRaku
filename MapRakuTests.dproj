@@ -183,6 +183,7 @@
         <DCCReference Include="Source\Core\Geometry\Shape\MapRakuShapeBooleanOperations.pas"/>
         <DCCReference Include="Source\Core\Geometry\MapRakuLayerGeometry.pas"/>
         <DCCReference Include="Source\Rendering\MapRakuRenderer.pas"/>
+        <DCCReference Include="Source\Rendering\MapRakuCanvasRaster.pas"/>
         <DCCReference Include="Source\Rendering\Cache\MapRakuCanvasRenderCache.pas"/>
         <DCCReference Include="Source\Rendering\Paint\MapRakuPaintRenderer.pas"/>
         <DCCReference Include="Source\Rendering\Paint\MapRakuVariableWidthRenderer.pas"/>

@@ -118,6 +118,7 @@ uses
   MapRakuShapeBooleanOperations in 'Source\Core\Geometry\Shape\MapRakuShapeBooleanOperations.pas',
   MapRakuLayerGeometry in 'Source\Core\Geometry\MapRakuLayerGeometry.pas',
   MapRakuRenderer in 'Source\Rendering\MapRakuRenderer.pas',
+  MapRakuCanvasRaster in 'Source\Rendering\MapRakuCanvasRaster.pas',
   MapRakuCanvasRenderCache in 'Source\Rendering\Cache\MapRakuCanvasRenderCache.pas',
   MapRakuPaintRenderer in 'Source\Rendering\Paint\MapRakuPaintRenderer.pas',
   MapRakuVariableWidthRenderer in 'Source\Rendering\Paint\MapRakuVariableWidthRenderer.pas',

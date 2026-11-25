@@ -1442,9 +1442,8 @@ begin
     (FDocument[FDragLayerIndex] is TMapRakuTextLayer) then
   begin
     TextLayer := TMapRakuTextLayer(FDocument[FDragLayerIndex]);
-    if (ssShift in Shift) or
-      (not (ssCtrl in Shift) and
-       (TextLayer.TransformMode = slttmUniformScale)) then
+    if UseUniformMapRakuTextResize(TextLayer,
+      FDragHandle, Shift) then
       ProposedBounds := UniformResizedBounds(X, Y)
     else
       ProposedBounds := ResizedBounds(X, Y);
@@ -1502,7 +1501,8 @@ begin
       TextLayer.TransformMode := slttmFrameFit
     else if ssShift in Shift then
       TextLayer.TransformMode := slttmUniformScale;
-    if TextLayer.TransformMode = slttmUniformScale then
+    if UseUniformMapRakuTextResize(TextLayer,
+      FDragHandle, Shift) then
       NewSelectionBounds := UniformResizedBounds(X, Y)
     else
       NewSelectionBounds := ResizedBounds(X, Y);
