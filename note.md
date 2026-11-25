@@ -100,3 +100,9 @@ Delphi 37.0（`C:\Program Files (x86)\Embarcadero\Studio\37.0`）の環境で、
 出力は `Win64/Debug/MapRaku.exe` と `Win64/Release/MapRaku.exe`。各フォルダーに `sk4d.dll` が必要で、ビルド時にコピーされる。`test.ps1` はテスト用プロジェクトを生成し、`TestOutput` に出力する。IDEで以前からプロジェクトを開いている場合は、ディスク上の設定を再読み込みする。
 
 `MapRakuTests.dproj`／`.res`、`Tests/MapRakuTests.dpr`、プラグインテスト用プロジェクトはスクリプトから再生成するためGit管理しない。DCU・RSM・テスト生成物は削除可能。通常の実行ファイル・Skia DLL・配布物・実地図サンプルと、手動調査用の `TestOutput/route-diagnostic-*.mapraku` は保持する。
+
+## AviUtl2カタログ登録時の共通ルール
+
+1. **概要は35文字以内。** `Setup/*.catalog.json` の `summary` は、JSONのエスケープ表記ではなく実際の表示文字列を数える。機能の詳細や補足は概要に詰め込まず、説明・READMEに記載する。
+2. **既存タグを優先する。** [公開カタログの `index.json`](https://github.com/Neosku/aviutl2-catalog-data/blob/main/index.json) で、同じ製品や近い用途に使われているタグの表記を確認し、用途を表すものだけを選ぶ。同義語を重ねたり、製品ごとに新しいタグを量産したりしない。
+3. **配布専用フォルダー単位で導入・削除する。** ZIP内を製品専用フォルダーにまとめ、ダウンロード・展開後の配置はフォルダーの `copy` 1件、アンインストールはその専用フォルダーだけを指定する `delete` 1件を基本とする。共有フォルダーや、ユーザー素材・設定を含むフォルダーは一括削除しない。既存パッケージで変更する際は、配布ZIPの配置とセットアップスクリプトの検証条件も確認し、整合しない場合は既存の手順を維持する。
