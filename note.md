@@ -87,6 +87,8 @@
 
 ## ビルド・テスト
 
+Win64 の Skia DLL は、フォルダ内の Lib/Skia/Win64/sk4d.dll を優先する。未配置時はビルドに使う Delphi の bin64/sk4d.dll から Tools/ensure-skia.cmd で同梱用のコピーを作る。別プロジェクトの配置は不要。DLL 自体は Git 管理しない。
+
 Delphi 37.0（`C:\Program Files (x86)\Embarcadero\Studio\37.0`）の環境で、プロジェクトルートから実行する。
 
 ```powershell
