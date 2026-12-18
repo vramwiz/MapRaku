@@ -19,3 +19,4 @@ __recovery/
 *.map
 *.tds
 Setup/.release-staging/
+/Lib/TextRenderer/Generated/

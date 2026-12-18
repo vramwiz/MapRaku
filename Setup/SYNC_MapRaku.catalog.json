@@ -54,6 +54,16 @@
     },
     "version": [
       {
+        "version": "v1.0.3",
+        "release_date": "2026-12-18",
+        "file": [
+          {
+            "path": "{pluginsDir}/SYNC_MapRaku/SYNC_MapRaku_Filter.auf2",
+            "XXH3_128": "99ea1705480530e6a6fc709906509cbb"
+          }
+        ]
+      },
+      {
         "version": "v1.0.0",
         "release_date": "2026-09-18",
         "file": [

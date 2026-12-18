@@ -4,18 +4,19 @@ interface
 procedure CheckGenerationReferenceView;
 implementation
 uses System.SysUtils, System.Types, System.Classes, System.JSON, System.IOUtils,
-  System.Skia, Vcl.Forms, Vcl.Controls, Vcl.Skia, Vcl.StdCtrls, Vcl.ExtCtrls,
+  System.Skia, Vcl.Forms, Vcl.Controls, Vcl.StdCtrls, Vcl.ExtCtrls,
   MapRakuGenerationImage, MapRakuTraceOptions, MapRakuReferenceView,
   MapRakuRenderBuffer, MapRakuTestSupport, MapRakuDocument, MapRakuEditHistory,
   MapRakuEditorState, MapRakuCanvas, MapRakuGenerationSession, MapRakuGenerationForm,
   MapRakuDarkDialogControls, HorizontalTrackBarControl;
 
+type TReferenceViewAccess = class(TMapRakuReferenceView);
+
 function Capture(View: TMapRakuReferenceView): ISkImage;
-var Surface: ISkSurface; Draw: TSkPaintBox;
+var Surface: ISkSurface;
 begin
   Surface := TSkSurface.MakeRaster(View.Width,View.Height);
-  Draw := View.Controls[0] as TSkPaintBox;
-  Draw.OnDraw(Draw,Surface.Canvas,TRectF.Create(0,0,View.Width,View.Height),1);
+  TReferenceViewAccess(View).DrawReference(Surface.Canvas);
   Result := Surface.MakeImageSnapshot;
 end;
 

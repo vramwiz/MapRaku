@@ -4,12 +4,14 @@
 
 ## ビルドと配置
 
+Delphi 37のSDKソースが必要。ビルド前に Tools/prepare-plugin-skia.ps1 がプラグイン専用の System.Skia を生成し、SDK本体は変更しない。RTLのクラス初期化による先読みとコールバック登録を公開初期化関数の後へ移し、Skiaのないプロセスから起動できるようにする。起動失敗時は %TEMP%\SYNC_MapRaku\Logs の診断を確認する。
+
 ```powershell
 .\Tools\build-plugin.ps1 -Config Debug
 .\Tools\build-plugin.ps1 -Config Release
 ```
 
-IDE／スクリプトのどちらでも、ビルド前に `Lib/Skia/Win64/sk4d.dll` がなければ `D:\DelphiProg\SYNC_ScreenLayout\Lib\Skia\Win64\sk4d.dll` からコピーする。このDLLはGitに含めない。コピー元もない場合は、ビルド前処理でそのパスを表示して失敗する。Debug／Releaseのビルド前に `C:\ProgramData\aviutl2\Plugin\SYNC_MapRaku` を作成し、ビルド後に生成DLLを `SYNC_MapRaku_Filter.auf2` として、`sk4d.dll` と一緒に自動コピーする。配布用の同じ2ファイルも `Win64/Plugin/<構成>` に生成する。コピー失敗はビルド失敗として扱うため、ビルド前にAviUtl2を終了する。参照元のプラグイン配置先は変更しない。
+IDE／スクリプトのどちらでも、ビルド前に同梱用の sk4d.dll がなければ、使用中の Delphi の bin64 からコピーする。このDLLはGitに含めない。コピー元もない場合は、ビルド前処理でそのパスを表示して失敗する。Debug／Releaseのビルド前に `C:\ProgramData\aviutl2\Plugin\SYNC_MapRaku` を作成し、ビルド後に生成DLLを `SYNC_MapRaku_Filter.auf2` として、`sk4d.dll` と一緒に自動コピーする。配布用の同じ2ファイルも `Win64/Plugin/<構成>` に生成する。コピー失敗はビルド失敗として扱うため、ビルド前にAviUtl2を終了する。参照元のプラグイン配置先は変更しない。
 
 `Setup/make_release_zip.bat` はRelease成果物に加え、README、プラグイン説明、AIパイプ連携の説明とPowerShell接続モジュールを `Setup/SYNC_MapRaku.zip` にまとめる。
 

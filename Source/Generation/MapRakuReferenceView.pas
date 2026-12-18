@@ -1,11 +1,11 @@
 ﻿// 参照範囲をホイール・移動・回転アイコンで調整する。送信用PNGと同じ変換で描画する。
 unit MapRakuReferenceView;
 interface
-uses System.Classes, System.Types, System.Skia, Vcl.Controls, Vcl.Skia, MapRakuTraceOptions;
+uses System.SysUtils, System.Classes, System.Types, System.Skia, Vcl.Controls, MapRakuTraceOptions;
 type
   TMapRakuReferenceView = class(TCustomControl)
   private
-    FDraw: TSkPaintBox;
+    FPixels: TBytes;
     FImage: ISkImage;
     FOptions, FDragOptions: TMapRakuTraceOptions;
     FDragOrigin: TPoint;
@@ -16,13 +16,11 @@ type
     function RotationRect: TRect;
     procedure DrawCropMarks(const Canvas: ISkCanvas; const Frame: TRectF);
     procedure DrawOutsideShade(const Canvas: ISkCanvas; const Frame: TRectF);
-    procedure DrawReference(Sender: TObject; const Canvas: ISkCanvas; const Dest: TRectF; const Opacity: Single);
     procedure SetOptions(const Value: TMapRakuTraceOptions);
     procedure CommitOptions(const Value: TMapRakuTraceOptions);
-    procedure DrawMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-    procedure DrawMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
-    procedure DrawMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
   protected
+    procedure Paint; override;
+    procedure DrawReference(const Canvas: ISkCanvas);
     function DoMouseWheel(Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint): Boolean; override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
@@ -34,17 +32,14 @@ type
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
 implementation
-uses System.SysUtils, System.Math, System.IOUtils, System.JSON, System.UITypes,
-  MapRakuGenerationImage;
+uses System.Math, System.IOUtils, System.JSON, System.UITypes,
+  Winapi.Windows, MapRakuGenerationImage;
 
 constructor TMapRakuReferenceView.Create(AOwner: TComponent);
 begin
   inherited; TabStop := True; DoubleBuffered := True;
   FOptions := TMapRakuTraceOptions.Default;
-  FDraw := TSkPaintBox.Create(Self); FDraw.Parent := Self; FDraw.Align := alClient;
-  FDraw.OnDraw := DrawReference; FDraw.OnMouseDown := DrawMouseDown; FDraw.OnMouseMove := DrawMouseMove;
-  FDraw.OnMouseUp := DrawMouseUp;
-  FDraw.ShowHint := True; FDraw.Hint := 'トンボの内側を地図データにします。ホイールで拡大縮小、左ドラッグで移動。トンボ付近の回転アイコンを左右へドラッグ。';
+  ShowHint := True; Hint := 'トンボの内側を地図データにします。ホイールで拡大縮小、左ドラッグで移動。トンボ付近の回転アイコンを左右へドラッグ。';
 end;
 function TMapRakuReferenceView.Logical(Value: Integer): Integer;
 begin Result := Round(Value*CurrentPPI/96); end;
@@ -66,20 +61,20 @@ end;
 procedure TMapRakuReferenceView.LoadImage(const FileName: string);
 begin
   if FileName='' then FImage := nil else FImage := TSkImage.MakeFromEncoded(TFile.ReadAllBytes(FileName));
-  FDragKind := rdNone; FDraw.Redraw;
+  FDragKind := rdNone; Invalidate;
 end;
 procedure TMapRakuReferenceView.SetOptions(const Value: TMapRakuTraceOptions);
 begin
   if (FOptions.Zoom=Value.Zoom) and (FOptions.PanX=Value.PanX) and (FOptions.PanY=Value.PanY) and
     (FOptions.Rotation=Value.Rotation) and (FOptions.Simplification=Value.Simplification) then Exit;
-  FOptions := Value; FDraw.Redraw;
+  FOptions := Value; Invalidate;
 end;
 procedure TMapRakuReferenceView.CommitOptions(const Value: TMapRakuTraceOptions);
 var Root: TJSONObject;
 begin
   Root := Value.ToJson;
   try FOptions := ReadTraceOptions(Root,FOptions); finally Root.Free; end;
-  FDraw.Redraw;
+  Invalidate;
   if Assigned(FOnChange) then FOnChange(Self);
 end;
 
@@ -112,8 +107,37 @@ begin
   Paint.Color := $FFCCCCCC; Paint.StrokeWidth := Logical(1); Canvas.DrawRect(Frame,Paint);
 end;
 
-procedure TMapRakuReferenceView.DrawReference(Sender: TObject; const Canvas: ISkCanvas;
-  const Dest: TRectF; const Opacity: Single);
+procedure TMapRakuReferenceView.Paint;
+var
+  W, H, Stride: Integer;
+  Surface: ISkSurface;
+  BitmapInfo: TBitmapInfo;
+begin
+  W := ClientWidth;
+  H := ClientHeight;
+  if (W <= 0) or (H <= 0) then Exit;
+
+  // Vcl.Skiaの自動登録に依存せず、公開初期化後のSkiaで参照ビューを描く。
+  // 送信用PNGと座標変換は共通のまま、描いた画像だけをVCLへ渡す。
+  Stride := W * 4;
+  SetLength(FPixels, NativeInt(Stride) * H);
+  Surface := TSkSurface.MakeRasterDirect(
+    TSkImageInfo.Create(W, H, TSkColorType.BGRA8888, TSkAlphaType.Opaque),
+    Pointer(FPixels), Stride);
+  if Surface = nil then Exit;
+  DrawReference(Surface.Canvas);
+  ZeroMemory(@BitmapInfo, SizeOf(BitmapInfo));
+  BitmapInfo.bmiHeader.biSize := SizeOf(TBitmapInfoHeader);
+  BitmapInfo.bmiHeader.biWidth := W;
+  BitmapInfo.bmiHeader.biHeight := -H;
+  BitmapInfo.bmiHeader.biPlanes := 1;
+  BitmapInfo.bmiHeader.biBitCount := 32;
+  BitmapInfo.bmiHeader.biCompression := BI_RGB;
+  StretchDIBits(Canvas.Handle, 0, 0, W, H, 0, 0, W, H, Pointer(FPixels),
+    BitmapInfo, DIB_RGB_COLORS, SRCCOPY);
+end;
+
+procedure TMapRakuReferenceView.DrawReference(const Canvas: ISkCanvas);
 var Paint: ISkPaint; Font: ISkFont; Frame: TRectF; Knob: TRect; Color: TAlphaColor;
 begin
   Canvas.Clear($FF252525); Frame := FrameRect; Knob := RotationRect;
@@ -134,13 +158,6 @@ begin
   Canvas.DrawSimpleText('↻',Knob.CenterPoint.X-Logical(11),Knob.CenterPoint.Y+Logical(9),Font,Paint);
 end;
 
-procedure TMapRakuReferenceView.DrawMouseDown(Sender: TObject; Button: TMouseButton;
-  Shift: TShiftState; X, Y: Integer);
-begin MouseDown(Button,Shift,X,Y); end;
-procedure TMapRakuReferenceView.DrawMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
-begin MouseMove(Shift,X,Y); end;
-procedure TMapRakuReferenceView.DrawMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-begin MouseUp(Button,Shift,X,Y); end;
 procedure TMapRakuReferenceView.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
   inherited;
@@ -156,7 +173,7 @@ begin
   if not Enabled then Exit;
   if FDragKind=rdNone then begin
     if RotationRect.Contains(Point(X,Y)) then Cursor := crSizeWE else Cursor := crSizeAll;
-    FDraw.Cursor := Cursor; Exit;
+    Exit;
   end;
   Next := FDragOptions; Frame := FrameRect;
   if FDragKind=rdPan then begin

@@ -116,6 +116,37 @@ begin
   end;
 end;
 
+procedure TestColdSkiaLoad(const PluginFile: string);
+var
+  Module: HMODULE;
+  Init: TInitialize;
+  Done: TFinalize;
+begin
+  // 既にSkiaを使う疑似ホストでは、DLLロード時の先読みを見落とす。
+  Check(GetModuleHandle('sk4d.dll') = 0, 'Cold test already has Skia loaded');
+  Module := LoadLibrary(PChar(PluginFile));
+  if Module = 0 then
+    RaiseLastOSError;
+  try
+    Check(GetModuleHandle('sk4d.dll') = 0, 'Skia loaded before InitializePlugin');
+    Init := TInitialize(GetProcAddress(Module, 'InitializePlugin'));
+    Done := TFinalize(GetProcAddress(Module, 'UninitializePlugin'));
+    Check(Assigned(Init) and Assigned(Done), 'Missing lifecycle exports');
+    Check(Init(0) = 1, 'Cold initialization failed');
+    try
+      Check(GetModuleHandle('sk4d.dll') <> 0, 'Initialization did not load Skia');
+    finally
+      Done;
+    end;
+    Check(GetModuleHandle('sk4d.dll') = 0, 'Skia was not released');
+    Check(Init(0) = 1, 'Reinitialization failed');
+    Done;
+    Writeln('PASS: cold Skia load, initialize, release, reinitialize');
+  finally
+    FreeLibrary(Module);
+  end;
+end;
+
 procedure TestDll(const PluginFile: string);
 var Module: HMODULE; Init: TInitialize; Done: TFinalize; Table: PFILTER_PLUGIN_TABLE;
   GetTable: TGetTable; Data: PStringItem; Button: PButtonItem;
@@ -829,6 +860,7 @@ end;
 
 procedure RunPluginTests(const PluginFile: string);
 begin
+  TestColdSkiaLoad(PluginFile);
   TestFramebufferConversion;
   TTextRendererSkiaRuntime.Acquire(BundledSkiaRuntimeFileName);
   try

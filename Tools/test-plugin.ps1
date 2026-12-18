@@ -3,10 +3,11 @@ param([ValidateSet('Debug','Release')][string]$Config = 'Debug', [string]$Perfor
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
+& (Join-Path $PSScriptRoot 'prepare-plugin-skia.ps1')
 $encoding = [Text.UTF8Encoding]::new($true)
 $source = [IO.File]::ReadAllText((Join-Path $root 'SYNC_MapRaku_Filter.dpr'))
 $units = $source.Substring($source.IndexOf('uses'), $source.IndexOf('function InitializePlugin') - $source.IndexOf('uses'))
-$units = $units.Replace('  Vcl.Forms,', "  System.SysUtils,`r`n  MapRakuPluginTests in 'Tests\Plugin\MapRakuPluginTests.pas',`r`n  Vcl.Forms,")
+$units = $units.Replace('  Vcl.Forms,', "  MapRakuPluginTests in 'Tests\Plugin\MapRakuPluginTests.pas',`r`n  Vcl.Forms,")
 $main = @'
 begin
   try

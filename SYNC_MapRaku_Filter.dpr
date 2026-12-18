@@ -2,6 +2,7 @@
 library SYNC_MapRaku_Filter;
 {$ALIGN 8}
 uses
+  System.Skia in 'Lib\TextRenderer\Generated\System.Skia.pas',
   AviUtl2FilterTypes in 'Lib\AviUtl2\AviUtl2FilterTypes.pas',
   PluginFilterTable in 'Lib\AviUtl2\PluginFilterTable.pas',
   PluginFilterContextManager in 'Lib\AviUtl2\PluginFilterContextManager.pas',
@@ -12,6 +13,7 @@ uses
   MapRakuPluginDocument in 'Source\PlacementPlugin\MapRakuPluginDocument.pas',
   MapRakuEditorHost in 'Source\PlacementPlugin\MapRakuEditorHost.pas',
   MapRakuFrameCapture in 'Source\PlacementPlugin\MapRakuFrameCapture.pas',
+  System.SysUtils,
   Vcl.Forms,
   MapRakuCodexTransport in 'Source\Generation\MapRakuCodexTransport.pas',
   MapRakuCodexJob in 'Source\Generation\MapRakuCodexJob.pas',
@@ -202,8 +204,16 @@ begin
     InitializeMapRakuFilter;
     Result := 1;
   except
-    // 初期化側が途中まで取得した描画資源を巻き戻す。
-    Result := 0;
+    on E: Exception do
+    begin
+      LogMapRakuPluginFailure('InitializePlugin', E.ClassName + ': ' + E.Message);
+      Result := 0;
+    end;
+    else
+    begin
+      LogMapRakuPluginFailure('InitializePlugin', '不明な例外が発生しました。');
+      Result := 0;
+    end;
   end;
 end;
 
@@ -229,6 +239,8 @@ exports
   InitializePlugin name 'InitializePlugin',
   UninitializePlugin name 'UninitializePlugin',
   GetFilterPluginTable name 'GetFilterPluginTable';
+
+{$R *.res}
 
 begin
 end.

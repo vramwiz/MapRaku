@@ -12,13 +12,14 @@ function GetMapRakuFilterTable: PFILTER_PLUGIN_TABLE;
 procedure InitializeMapRakuFilter;
 // コールバック終了後に描画状態とランタイムを解放する。
 procedure FinalizeMapRakuFilter;
+procedure LogMapRakuPluginFailure(const Stage, Detail: string);
 
 implementation
 
 uses
   PluginFilterTable, MapRakuEditorHost, MapRakuFilterContext,
   MapRakuPluginRouteMarker,
-  System.UITypes, TextRendererSkiaBootstrap, TextRendererSkiaRuntime,
+  System.IOUtils, System.UITypes, TextRendererSkiaBootstrap, TextRendererSkiaRuntime,
   Vcl.Dialogs, Winapi.Windows;
 
 const
@@ -194,6 +195,32 @@ begin
     end;
   except
     // Delphi例外をAviUtl2の映像コールバック境界より外へ漏らさない。
+  end;
+end;
+
+procedure LogMapRakuPluginFailure(const Stage, Detail: string);
+var
+  Folder, Diagnostic, LogName: string;
+  Id: TGUID;
+  FailedAt: TDateTime;
+begin
+  // ホスト起動をダイアログで止めず、AviUtl2のエラー表示と診断ログを併用する。
+  try
+    FailedAt := Now;
+    Diagnostic := FormatDateTime('yyyy-mm-dd hh:nn:ss.zzz', FailedAt) + sLineBreak +
+      '段階: ' + Stage + sLineBreak + 'プラグイン: ' + GetModuleName(HInstance) +
+      sLineBreak + 'ホスト: ' + ParamStr(0) + sLineBreak + Detail;
+    OutputDebugString(PChar(Diagnostic));
+    Folder := TPath.Combine(TPath.GetTempPath, 'SYNC_MapRaku\Logs');
+    TDirectory.CreateDirectory(Folder);
+    if CreateGUID(Id) <> 0 then
+      Exit;
+    LogName := 'error_' + FormatDateTime('yyyymmdd_hhnnss_zzz', FailedAt) +
+      '_' + IntToStr(GetCurrentProcessId) + '_' + GUIDToString(Id) + '.log';
+    TFile.WriteAllText(TPath.Combine(Folder, LogName), Diagnostic + sLineBreak,
+      TEncoding.UTF8);
+  except
+    // 診断失敗で初期化結果を変更したり、例外をホストに漏らしたりしない。
   end;
 end;
 
